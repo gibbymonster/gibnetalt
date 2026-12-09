@@ -341,6 +341,12 @@
     return `<div class="${sizeClass}">${escapeHTML(name.charAt(0).toUpperCase())}</div>`;
   }
 
+  function verifiedBadgeHTML(profile) {
+    return (profile?.username || "").toLowerCase() === "thegibbymonster1"
+      ? '<img class="verified-badge" src="owner.png" alt="Verified owner" title="Verified owner">'
+      : "";
+  }
+
   function openAuthModal() {
     $("authModal").style.display = "flex";
     showLoginForm();
@@ -685,7 +691,7 @@
             ? `<img class="profile-large-avatar" src="${escapeHTML(profile.avatar_url)}" alt="Profile picture">`
             : `<div class="avatar profile-large-avatar" style="display:flex;align-items:center;justify-content:center;font-size:30px;">${escapeHTML((profile.display_name || profile.username || "?").charAt(0).toUpperCase())}</div>`}
           <div style="min-width:0;flex:1;">
-            <h2 style="margin:0;">${escapeHTML(profile.display_name || profile.username)}</h2>
+            <h2 style="margin:0;">${escapeHTML(profile.display_name || profile.username)}${verifiedBadgeHTML(profile)}</h2>
             <p class="muted" style="margin:4px 0;">@${escapeHTML(profile.username)}</p>
             <p class="muted" style="font-size:13px;">${followerCount ?? 0} followers · ${followingCount ?? 0} following</p>
           </div>
@@ -874,7 +880,7 @@
         <div style="display:flex;gap:8px;align-items:center;">
           ${avatarHTML(profile)}
           <div>
-            <strong class="inline-link" data-profile-id="${escapeHTML(comment.user_id)}">${escapeHTML(name)}</strong>
+            <strong class="inline-link" data-profile-id="${escapeHTML(comment.user_id)}">${escapeHTML(name)}</strong>${verifiedBadgeHTML(profile)}
             <small class="muted"> · ${escapeHTML(new Date(comment.created_at).toLocaleString())}</small>
           </div>
         </div>
@@ -1052,7 +1058,7 @@
                 ${avatarHTML(profile)}
               </span>
               <div>
-                <strong class="post-author" data-profile-id="${escapeHTML(post.user_id)}">${escapeHTML(name)}</strong>
+                <strong class="post-author" data-profile-id="${escapeHTML(post.user_id)}">${escapeHTML(name)}</strong>${verifiedBadgeHTML(profile)}
                 <br>
                 <small class="muted">@${escapeHTML(username)} · ${escapeHTML(new Date(post.created_at).toLocaleString())}</small>
               </div>
@@ -1314,7 +1320,7 @@
               <div class="short-author">
                 <span class="short-who" data-profile-id="${escapeHTML(post.user_id)}">
                   ${avatarHTML(profile)}
-                  <strong>${escapeHTML(name)}</strong>
+                  <strong>${escapeHTML(name)}</strong>${verifiedBadgeHTML(profile)}
                 </span>
                 ${!isOwn ? `<button type="button" class="small-button follow-button ${isFollowing ? "active" : ""}" data-user-id="${escapeHTML(post.user_id)}">${isFollowing ? "Following" : "Follow"}</button>` : ""}
               </div>
