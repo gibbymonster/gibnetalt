@@ -355,7 +355,8 @@
     if (profile?.avatar_url) {
       return `<img class="${sizeClass}" src="${escapeHTML(profile.avatar_url)}" alt="${escapeHTML(name)}" style="object-fit:cover;">`;
     }
-    return `<div class="${sizeClass}">${escapeHTML(name.charAt(0).toUpperCase())}</div>`;
+    const tone = [...name].reduce((sum, ch) => sum + ch.charCodeAt(0), 0) % 3;
+    return `<div class="${sizeClass} av-${tone}">${escapeHTML(name.charAt(0).toUpperCase())}</div>`;
   }
 
   // Verified badges (merged: your two old definitions overwrote each other)
@@ -753,7 +754,7 @@
       } else {
         target.innerHTML = userPosts.map(post => `
           <article class="post-card" style="margin-bottom:12px;">
-            <small class="muted">${escapeHTML(new Date(post.created_at).toLocaleString())}</small>
+            <small class="muted">${timeHTML(post.created_at)}</small>
             <div class="post-content">${escapeHTML(post.content || "").replace(/\n/g, "<br>")}</div>
             ${renderMedia(post)}
           </article>
@@ -906,7 +907,7 @@
           ${avatarHTML(profile)}
           <div>
             <strong class="inline-link" data-profile-id="${escapeHTML(comment.user_id)}">${escapeHTML(name)}</strong>${verifiedBadgeHTML(profile)}
-            <small class="muted"> · ${escapeHTML(new Date(comment.created_at).toLocaleString())}</small>
+            <small class="muted"> · ${timeHTML(comment.created_at)}</small>
           </div>
         </div>
         <div style="margin:8px 0;white-space:pre-wrap;">${escapeHTML(comment.content)}</div>
@@ -974,6 +975,7 @@
       alert("Could not add your comment: " + error.message);
       return false;
     }
+    bumpCommentCount(postId);
     return true;
   }
 
@@ -1000,12 +1002,13 @@
       if (result.error) throw result.error;
 
       const nowLiked = !existing;
-      const current = parseInt(button.querySelector(".like-count")?.textContent, 10) || 0;
+      const current = parseInt(button.querySelector(".like-count")?.dataset.n, 10) || 0;
       const count = Math.max(0, current + (nowLiked ? 1 : -1));
       button.classList.toggle("liked", nowLiked);
       button.classList.toggle("just-liked", nowLiked);
       button.setAttribute("aria-pressed", String(nowLiked));
-      button.innerHTML = `<span class="heart">♥</span> ${nowLiked ? "Liked" : "Like"} · <span class="like-count">${count}</span>`;
+      button.innerHTML = likeInner(count);
+      button.setAttribute("aria-label", nowLiked ? "Unlike" : "Like");
     } catch (error) {
       alert("Could not update your like: " + error.message);
     } finally {
@@ -1013,15 +1016,67 @@
     }
   }
 
+  // FEED HELPERS
+  function timeHTML(iso) {
+    if (!iso) return "";
+    const ms = Date.parse(iso);
+    return `<time class="post-time" datetime="${escapeHTML(iso)}" title="${escapeHTML(new Date(ms).toLocaleString())}">${escapeHTML(timeAgo(ms))}</time>`;
+  }
+
+  function likeInner(count) {
+    return `<span class="heart">♥</span><span class="like-count" data-n="${count}">${count || "Like"}</span>`;
+  }
+
+  function commentInner(n) {
+    return `💬 ${n ? n + (n === 1 ? " comment" : " comments") : "Comment"}`;
+  }
+
+  function bumpCommentCount(postId) {
+    document.querySelectorAll(`.toggle-comments[data-post-id="${CSS.escape(String(postId))}"]`).forEach(button => {
+      const n = (Number(button.dataset.count) || 0) + 1;
+      button.dataset.count = n;
+      button.innerHTML = commentInner(n);
+    });
+  }
+
+  function skeletonCards(n = 3) {
+    return Array.from({ length:n }, () => `
+      <article class="post-card skeleton-card" aria-hidden="true">
+        <div class="post-header">
+          <span class="sk sk-avatar"></span>
+          <div class="post-meta"><span class="sk sk-line" style="width:38%"></span><span class="sk sk-line sk-sm" style="width:24%"></span></div>
+        </div>
+        <span class="sk sk-line" style="width:92%"></span>
+        <span class="sk sk-line" style="width:68%"></span>
+      </article>`).join("");
+  }
+
+  function emptyState(icon, title, text, action, label) {
+    return `
+      <div class="card empty empty-state">
+        <span class="empty-icon" aria-hidden="true">${icon}</span>
+        <h3>${title}</h3>
+        <p>${text}</p>
+        ${action ? `<button type="button" class="btn" data-action="${action}">${label}</button>` : ""}
+      </div>`;
+  }
+
+  function setFeedBusy(busy) {
+    const button = $("refreshButton");
+    button.disabled = busy;
+    button.textContent = busy ? "Refreshing…" : "↻ Refresh";
+  }
+
   // FEED
   async function loadFeed() {
     if (!db) {
-      $("posts").innerHTML = '<div class="card empty">The GibNet connection is unavailable. Settings still work; refresh when your connection is restored.</div>';
+      $("posts").innerHTML = emptyState("📡", "GibNet can't connect", "Settings still work. Refresh the page once your connection is back.", "retry", "Try again");
       return;
     }
     if (feedLoading) return;
     feedLoading = true;
-    $("posts").innerHTML = '<div class="card empty">Loading posts...</div>';
+    setFeedBusy(true);
+    $("posts").innerHTML = skeletonCards();
 
     try {
       await loadFollowingIds();
@@ -1033,12 +1088,12 @@
 
       if (activeFeed === "following") {
         if (!currentUser) {
-          $("posts").innerHTML = '<div class="card empty">Log in to see posts from people you follow.</div>';
+          $("posts").innerHTML = emptyState("🔐", "Log in to see your feed", "Posts from people you follow will show up here.", "login", "Log in");
           return;
         }
         const ids = Array.from(followingIds);
         if (!ids.length) {
-          $("posts").innerHTML = '<div class="card empty">You are not following anyone yet. Visit a profile and press Follow to build your feed.</div>';
+          $("posts").innerHTML = emptyState("🌱", "You're not following anyone yet", "Follow a few people and their posts will land here.", "explore", "Explore posts");
           return;
         }
         query = query.in("user_id", ids);
@@ -1048,13 +1103,17 @@
       if (error) throw error;
 
       if (!posts?.length) {
-        $("posts").innerHTML = '<div class="card empty"><h3>No posts yet!</h3><p>Be the first person to post on GibNet.</p></div>';
+        $("posts").innerHTML = activeFeed === "following"
+          ? emptyState("💤", "Quiet for now", "The people you follow haven't posted yet.", "explore", "Explore posts")
+          : emptyState("📝", "No posts yet", "Be the first person to share something on GibNet.", "compose", "Write a post");
         return;
       }
 
       const postIds = posts.map(post => post.id);
-      const { data: likes, error: likesError } = await db.from("likes")
-        .select("post_id, user_id").in("post_id", postIds);
+      const [{ data: likes, error: likesError }, { data: commentRows }] = await Promise.all([
+        db.from("likes").select("post_id, user_id").in("post_id", postIds),
+        db.from("comments").select("post_id").in("post_id", postIds).limit(5000)
+      ]);
       if (likesError) throw likesError;
 
       const counts = {};
@@ -1062,6 +1121,10 @@
       (likes || []).forEach(like => {
         counts[like.post_id] = (counts[like.post_id] || 0) + 1;
         if (currentUser && like.user_id === currentUser.id) liked.add(like.post_id);
+      });
+      const commentCounts = {};
+      (commentRows || []).forEach(row => {
+        commentCounts[row.post_id] = (commentCounts[row.post_id] || 0) + 1;
       });
 
       $("posts").classList.toggle("quiet", quietNext);
@@ -1073,29 +1136,27 @@
         const username = profile?.username || "unknown";
         const isLiked = liked.has(post.id);
         const count = counts[post.id] || 0;
+        const commentCount = commentCounts[post.id] || 0;
         const isOwnPost = currentUser?.id === post.user_id;
         const isFollowing = followingIds.has(post.user_id);
 
         return `
           <article class="post-card" data-post-id="${escapeHTML(post.id)}">
             <div class="post-header">
-              <span class="post-author" data-profile-id="${escapeHTML(post.user_id)}">
-                ${avatarHTML(profile)}
-              </span>
-              <div>
-                <strong class="post-author" data-profile-id="${escapeHTML(post.user_id)}">${escapeHTML(name)}</strong>${verifiedBadgeHTML(profile)}
-                <br>
-                <small class="muted">@${escapeHTML(username)} · ${escapeHTML(new Date(post.created_at).toLocaleString())}</small>
+              <span class="post-author" data-profile-id="${escapeHTML(post.user_id)}">${avatarHTML(profile)}</span>
+              <div class="post-meta">
+                <div class="post-name-row">
+                  <strong class="post-author" data-profile-id="${escapeHTML(post.user_id)}">${escapeHTML(name)}</strong>${verifiedBadgeHTML(profile)}
+                </div>
+                <small class="muted">@${escapeHTML(username)} · ${timeHTML(post.created_at)}</small>
               </div>
               ${!isOwnPost ? `<button class="small-button follow-button ${isFollowing ? "active" : ""}" data-user-id="${escapeHTML(post.user_id)}">${isFollowing ? "Following" : "Follow"}</button>` : ""}
             </div>
-            <div class="post-content">${escapeHTML(post.content || "").replace(/\n/g, "<br>")}</div>
+            ${post.content ? `<div class="post-content">${escapeHTML(post.content).replace(/\n/g, "<br>")}</div>` : ""}
             ${renderMedia(post)}
             <div class="post-actions">
-              <button type="button" class="like-button ${isLiked ? "liked" : ""}" data-post-id="${escapeHTML(post.id)}" aria-pressed="${isLiked}">
-                <span class="heart">♥</span> ${isLiked ? "Liked" : "Like"} · <span class="like-count">${count}</span>
-              </button>
-              <button type="button" class="toggle-comments" data-post-id="${escapeHTML(post.id)}">💬 Comments</button>
+              <button type="button" class="like-button ${isLiked ? "liked" : ""}" data-post-id="${escapeHTML(post.id)}" aria-pressed="${isLiked}" aria-label="${isLiked ? "Unlike" : "Like"}">${likeInner(count)}</button>
+              <button type="button" class="toggle-comments" data-post-id="${escapeHTML(post.id)}" data-count="${commentCount}">${commentInner(commentCount)}</button>
             </div>
             <div class="comment-area hidden" id="comments-${escapeHTML(post.id)}"></div>
           </article>
@@ -1104,16 +1165,11 @@
 
     } catch (error) {
       console.error("GibNet feed error:", error?.message, "| code:", error?.code, "| details:", error?.details, "| hint:", error?.hint);
-      $("posts").innerHTML = `
-        <div class="card empty">
-          <strong>Could not load GibNet.</strong>
-          <p>${escapeHTML(error?.message || JSON.stringify(error))}</p>
-          <p>Error code: ${escapeHTML(error?.code || "Unknown")}</p>
-          ${error?.details ? `<p>${escapeHTML(error.details)}</p>` : ""}
-          ${error?.hint ? `<p>Hint: ${escapeHTML(error.hint)}</p>` : ""}
-        </div>`;
+      const detail = [error?.message || "Something went wrong.", error?.code ? "(" + error.code + ")" : ""].join(" ");
+      $("posts").innerHTML = emptyState("⚠️", "Couldn't load posts", escapeHTML(detail), "retry", "Try again");
     } finally {
       feedLoading = false;
+      setFeedBusy(false);
     }
   }
 
@@ -1165,6 +1221,19 @@
   $("removeMediaButton").addEventListener("click", clearPostMedia);
 
   $("posts").addEventListener("click", async event => {
+    const actionButton = event.target.closest("[data-action]");
+    if (actionButton) {
+      const action = actionButton.dataset.action;
+      if (action === "compose") {
+        $("composer").scrollIntoView({ behavior:"smooth" });
+        $("postInput").focus();
+        if (!currentUser) openAuthModal();
+      } else if (action === "explore") setFeed("all");
+      else if (action === "login") openAuthModal();
+      else if (action === "retry") loadFeed();
+      return;
+    }
+
     const likeButton = event.target.closest(".like-button");
     if (likeButton) {
       likePost(likeButton.dataset.postId, likeButton);
