@@ -347,6 +347,11 @@
       : "";
   }
 
+  function verifiedBadgeHTML(profile) {
+    return (profile?.username || "").toLowerCase() === "vikingleif0519"
+      ? '<img class="verified-badge" src="verified.png" alt="Verified" title="Verified">'
+      : "";
+  }
   function openAuthModal() {
     $("authModal").style.display = "flex";
     showLoginForm();
