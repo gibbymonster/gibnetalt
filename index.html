@@ -25,6 +25,7 @@
       <a href="#" class="active" id="homeLink" data-tip="Home"><span class="ico">🏠</span><span class="label">Home</span></a>
       <a href="#" id="shortsLink" data-tip="Flicks"><span class="ico">🎬</span><span class="label">Flicks</span></a>
       <a href="#" id="profileLink" data-tip="My Profile"><span class="ico">👤</span><span class="label">Profile</span></a>
+      <a href="#" id="notifLink" data-tip="Notifications"><span class="ico">🔔<span class="notif-badge" id="notifBadge" hidden>0</span></span><span class="label">Notifications</span></a>
       <a href="#" id="settingsLink" data-tip="Settings"><span class="ico">⚙️</span><span class="label">Settings</span></a>
       <a href="#" id="loginNav" data-tip="Log in"><span class="ico">🔐</span><span class="label">Log in</span></a>
       <button id="logoutButton" data-tip="Log out" style="display:none;"><span class="ico">🚪</span><span class="label">Log out</span></button>
@@ -205,11 +206,27 @@
   </div>
 </div>
 
+<!-- NOTIFICATIONS -->
+<div class="modal-overlay" id="notifModal" style="display:none;">
+  <div class="modal-content" style="max-width:520px;width:calc(100% - 32px);">
+    <button id="closeNotif" class="modal-close" aria-label="Close">×</button>
+    <h2>Notifications</h2>
+    <div id="notifList" class="notif-list"></div>
+  </div>
+</div>
+
 <script>
   // SUPABASE CONNECTION
   const SUPABASE_URL = "https://iouuvpnaoyooxargdurm.supabase.co";
   const SUPABASE_ANON_KEY = "sb_publishable_BbzLzSCmMhrmMBhtGBbsVA_aiBkXPc3";
-  const db = window.supabase?.createClient ? window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY) : null;
+  // Some preview sandboxes wrap fetch() and choke on Headers objects; send plain objects instead.
+  const safeFetch = (url, opts = {}) => {
+    if (opts.headers instanceof Headers) opts = { ...opts, headers: Object.fromEntries(opts.headers.entries()) };
+    return fetch(url, opts);
+  };
+  const db = window.supabase?.createClient
+    ? window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY, { global: { fetch: safeFetch } })
+    : null;
 
   const $ = (id) => document.getElementById(id);
   let currentUser = null;
@@ -341,17 +358,18 @@
     return `<div class="${sizeClass}">${escapeHTML(name.charAt(0).toUpperCase())}</div>`;
   }
 
+  // Verified badges (merged: your two old definitions overwrote each other)
   function verifiedBadgeHTML(profile) {
-    return (profile?.username || "").toLowerCase() === "thegibbymonster1"
-      ? '<img class="verified-badge" src="owner.png" alt="Verified owner" title="Verified owner">'
-      : "";
+    const username = (profile?.username || "").toLowerCase();
+    if (username === "thegibbymonster1") {
+      return '<img class="verified-badge" src="owner.png" alt="Verified owner" title="Verified owner">';
+    }
+    if (username === "vikingleif0519") {
+      return '<img class="verified-badge" src="verified.png" alt="Verified" title="Verified">';
+    }
+    return "";
   }
 
-  function verifiedBadgeHTML(profile) {
-    return (profile?.username || "").toLowerCase() === "vikingleif0519"
-      ? '<img class="verified-badge" src="verified.png" alt="Verified" title="Verified">'
-      : "";
-  }
   function openAuthModal() {
     $("authModal").style.display = "flex";
     showLoginForm();
@@ -385,9 +403,10 @@
       updateAccountUI();
       return;
     }
-    const { data, error } = await db.auth.getUser();
-    if (error) console.error("Account error:", error);
-    currentUser = data?.user || null;
+    // getSession reads the saved login locally: no error when you're logged out
+    const { data, error } = await db.auth.getSession();
+    if (error) console.error("Account error:", error.message);
+    currentUser = data?.session?.user || null;
     if (currentUser) await loadProfile();
     else currentProfile = null;
     updateAccountUI();
@@ -425,6 +444,7 @@
       $("welcomeLoginButton").style.display = "inline-block";
       $("welcomeCard").style.display = "";
     }
+    refreshNotifications();
   }
 
   // SIGN UP
@@ -1083,12 +1103,14 @@
       }).join("");
 
     } catch (error) {
-      console.error("GibNet feed error:", error);
+      console.error("GibNet feed error:", error?.message, "| code:", error?.code, "| details:", error?.details, "| hint:", error?.hint);
       $("posts").innerHTML = `
         <div class="card empty">
           <strong>Could not load GibNet.</strong>
-          <p>${escapeHTML(error.message)}</p>
-          <p>Error code: ${escapeHTML(error.code || "Unknown")}</p>
+          <p>${escapeHTML(error?.message || JSON.stringify(error))}</p>
+          <p>Error code: ${escapeHTML(error?.code || "Unknown")}</p>
+          ${error?.details ? `<p>${escapeHTML(error.details)}</p>` : ""}
+          ${error?.hint ? `<p>Hint: ${escapeHTML(error.hint)}</p>` : ""}
         </div>`;
     } finally {
       feedLoading = false;
@@ -1532,6 +1554,188 @@
       }, 0);
     }
   });
+
+  // NOTIFICATIONS
+  let notifItems = [];
+  let notifProfiles = {};
+  let notifBusy = false;
+  let notifLastRun = 0;
+
+  const notifKey = () => "gibnet-notif-seen-" + (currentUser?.id || "");
+  function getSeen() { try { return Number(localStorage.getItem(notifKey())) || 0; } catch (e) { return 0; } }
+  function setSeen(t) { try { localStorage.setItem(notifKey(), String(t)); } catch (e) {} }
+
+  // asks for created_at, and falls back gracefully if a table doesn't have it
+  async function selectWithTime(table, cols, build) {
+    let res = await build(db.from(table).select(cols + ", created_at"));
+    if (res.error) res = await build(db.from(table).select(cols));
+    return res.data || [];
+  }
+
+  function timeAgo(ms) {
+    if (!ms) return "";
+    const s = Math.floor((Date.now() - ms) / 1000);
+    if (s < 60) return "just now";
+    if (s < 3600) return Math.floor(s / 60) + "m ago";
+    if (s < 86400) return Math.floor(s / 3600) + "h ago";
+    if (s < 604800) return Math.floor(s / 86400) + "d ago";
+    return new Date(ms).toLocaleDateString();
+  }
+
+  function renderNotifBadge() {
+    const badge = $("notifBadge");
+    const seen = getSeen();
+    const unread = currentUser ? notifItems.filter(i => i.time > seen).length : 0;
+    badge.hidden = unread === 0;
+    badge.textContent = unread > 99 ? "99+" : String(unread);
+  }
+
+  async function refreshNotifications(force = false) {
+    if (!db || !currentUser) {
+      notifItems = [];
+      renderNotifBadge();
+      return;
+    }
+    if (notifBusy || (!force && Date.now() - notifLastRun < 5000)) return;
+    notifBusy = true;
+    notifLastRun = Date.now();
+    const me = currentUser.id;
+
+    try {
+      // first time on this device: start with everything marked as read
+      try { if (localStorage.getItem(notifKey()) === null) setSeen(Date.now()); } catch (e) {}
+
+      const [myPosts, myComments] = await Promise.all([
+        db.from("posts").select("id, content").eq("user_id", me).order("created_at", { ascending:false }).limit(100),
+        db.from("comments").select("id").eq("user_id", me).order("created_at", { ascending:false }).limit(200)
+      ]);
+      const postIds = (myPosts.data || []).map(p => p.id);
+      const commentIds = (myComments.data || []).map(c => c.id);
+      const postText = {};
+      (myPosts.data || []).forEach(p => { postText[p.id] = p.content || ""; });
+
+      const cCols = "id, post_id, user_id, parent_comment_id, content";
+      const [follows, likes, onPosts, replies] = await Promise.all([
+        selectWithTime("follows", "follower_id", q => q.eq("following_id", me).limit(50)),
+        postIds.length ? selectWithTime("likes", "post_id, user_id", q => q.in("post_id", postIds).neq("user_id", me).limit(100)) : [],
+        postIds.length ? selectWithTime("comments", cCols, q => q.in("post_id", postIds).neq("user_id", me).order("created_at", { ascending:false }).limit(100)) : [],
+        commentIds.length ? selectWithTime("comments", cCols, q => q.in("parent_comment_id", commentIds).neq("user_id", me).order("created_at", { ascending:false }).limit(100)) : []
+      ]);
+
+      const ts = row => row.created_at ? Date.parse(row.created_at) : 0;
+      const items = [];
+      const replyIds = new Set();
+
+      replies.forEach(r => {
+        replyIds.add(r.id);
+        items.push({ key:"r" + r.id, type:"reply", actor:r.user_id, postId:r.post_id, text:r.content, time:ts(r) });
+      });
+      onPosts.forEach(c => {
+        if (replyIds.has(c.id)) return;
+        items.push({ key:"c" + c.id, type:"comment", actor:c.user_id, postId:c.post_id, text:c.content, time:ts(c) });
+      });
+      likes.forEach(l => {
+        items.push({ key:"l" + l.post_id + l.user_id, type:"like", actor:l.user_id, postId:l.post_id, text:postText[l.post_id], time:ts(l) });
+      });
+      follows.forEach(f => {
+        items.push({ key:"f" + f.follower_id, type:"follow", actor:f.follower_id, postId:null, text:"", time:ts(f) });
+      });
+
+      items.sort((a, b) => b.time - a.time);
+      notifItems = items.slice(0, 60);
+
+      const actorIds = [...new Set(notifItems.map(i => i.actor))];
+      notifProfiles = {};
+      if (actorIds.length) {
+        const { data } = await db.from("profiles")
+          .select("id, username, display_name, avatar_url").in("id", actorIds);
+        (data || []).forEach(p => { notifProfiles[p.id] = p; });
+      }
+
+      renderNotifBadge();
+      if ($("notifModal").style.display === "flex") renderNotifList(getSeen());
+    } catch (error) {
+      console.error("Notifications error:", error);
+    } finally {
+      notifBusy = false;
+    }
+  }
+
+  function renderNotifList(seen) {
+    const list = $("notifList");
+    if (!currentUser) {
+      list.innerHTML = '<p class="muted">Log in to see your notifications.</p>';
+      return;
+    }
+    if (!notifItems.length) {
+      list.innerHTML = '<p class="muted">Nothing yet. When people follow you, like your posts, or reply, it shows up here.</p>';
+      return;
+    }
+    const snip = t => {
+      const s = String(t || "").trim();
+      return s.length > 80 ? s.slice(0, 80) + "…" : s;
+    };
+    list.innerHTML = notifItems.map(item => {
+      const p = notifProfiles[item.actor];
+      const name = escapeHTML(p?.display_name || p?.username || "Someone");
+      let msg = "";
+      if (item.type === "follow") msg = `<b>${name}</b> started following you`;
+      else if (item.type === "like") msg = `<b>${name}</b> liked your post${item.text ? ` “${escapeHTML(snip(item.text))}”` : ""}`;
+      else if (item.type === "comment") msg = `<b>${name}</b> commented on your post: “${escapeHTML(snip(item.text))}”`;
+      else msg = `<b>${name}</b> replied to your comment: “${escapeHTML(snip(item.text))}”`;
+      const icon = { follow:"👤", like:"♥", comment:"💬", reply:"↪" }[item.type];
+      return `
+        <button type="button" class="notif-item ${item.time > seen ? "unread" : ""}"
+                data-actor="${escapeHTML(item.actor)}" data-post="${escapeHTML(item.postId || "")}" data-type="${item.type}">
+          ${avatarHTML(p)}
+          <span class="notif-body">
+            <span class="notif-msg">${msg}</span>
+            <small class="muted">${icon} ${escapeHTML(timeAgo(item.time))}</small>
+          </span>
+        </button>`;
+    }).join("");
+  }
+
+  async function openNotifications() {
+    if (!currentUser) {
+      openAuthModal();
+      showMessage("authMessage", "Log in to see your notifications.");
+      return;
+    }
+    $("notifModal").style.display = "flex";
+    $("notifList").innerHTML = '<p class="muted">Loading...</p>';
+    await refreshNotifications(true);
+    const seen = getSeen();
+    renderNotifList(seen);                       // new ones stay highlighted while open
+    const newest = notifItems.reduce((m, i) => Math.max(m, i.time), 0);
+    setSeen(Math.max(newest, Date.now()));
+    renderNotifBadge();
+  }
+
+  function closeNotifications() { $("notifModal").style.display = "none"; }
+
+  $("notifLink").addEventListener("click", e => { e.preventDefault(); openNotifications(); });
+  $("closeNotif").addEventListener("click", closeNotifications);
+  $("notifModal").addEventListener("click", e => { if (e.target === $("notifModal")) closeNotifications(); });
+
+  $("notifList").addEventListener("click", e => {
+    const item = e.target.closest(".notif-item");
+    if (!item) return;
+    const postId = item.dataset.post;
+    closeNotifications();
+    const card = postId ? document.querySelector(`.post-card[data-post-id="${CSS.escape(postId)}"]`) : null;
+    if (card) {
+      card.scrollIntoView({ behavior:"smooth", block:"center" });
+      if (item.dataset.type === "comment" || item.dataset.type === "reply") {
+        const area = card.querySelector(".comment-area");
+        if (area?.classList.contains("hidden")) card.querySelector(".toggle-comments")?.click();
+      }
+    } else {
+      viewProfile(item.dataset.actor);
+    }
+  });
+
+  setInterval(() => { if (!document.hidden) refreshNotifications(true); }, 60000);
 
   // START GIBNET
   async function startGibNet() {
