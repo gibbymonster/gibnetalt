@@ -1022,3 +1022,31 @@ img.verified-badge {
   border: none !important;
   border-radius: 0 !important;
 }
+
+/* =================================
+   NOTIFICATIONS
+================================= */
+.ico { position: relative; }
+.notif-badge {
+  position: absolute; top: -6px; right: -8px;
+  min-width: 18px; height: 18px; padding: 0 5px;
+  display: grid; place-items: center;
+  border-radius: 999px;
+  background: var(--pink); color: #fff;
+  border: 2px solid var(--outline);
+  font-family: var(--font-body); font-size: 10px; font-weight: 800; line-height: 1;
+}
+.notif-badge[hidden] { display: none; }
+
+.notif-list { display: flex; flex-direction: column; gap: 8px; clear: both; }
+.notif-item {
+  display: flex; align-items: center; gap: 12px;
+  width: 100%; padding: 10px 12px; text-align: left;
+  background: var(--surface); color: var(--text);
+  border: 2px solid var(--outline); border-radius: 14px;
+  transition: transform 0.15s var(--ease), box-shadow 0.15s var(--ease), background 0.2s var(--ease);
+}
+.notif-item:hover { transform: translate(-1px, -1px); box-shadow: 3px 3px 0 var(--outline); background: var(--surface-2); }
+.notif-item.unread { background: var(--tint1); border-left: 6px solid var(--violet); }
+.notif-body { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; font-size: 14.5px; line-height: 1.35; overflow-wrap: anywhere; }
+.notif-item .avatar { width: 40px; height: 40px; }
