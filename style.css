@@ -1007,3 +1007,18 @@ html.compact .post-actions { margin-top: 10px; padding-top: 6px; }
   background: var(--surface);
   color: var(--text);
 }
+/* FIX: Keep the owner verification icon small */
+img.verified-badge {
+  display: inline-block !important;
+  width: 20px !important;
+  height: 20px !important;
+  max-width: 20px !important;
+  max-height: 20px !important;
+  min-width: 20px !important;
+  min-height: 20px !important;
+  object-fit: contain !important;
+  vertical-align: middle !important;
+  margin-left: 5px !important;
+  border: none !important;
+  border-radius: 0 !important;
+}
