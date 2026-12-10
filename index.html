@@ -28,6 +28,7 @@
       <a href="#" id="profileLink" data-tip="My Profile"><span class="ico">👤</span><span class="label">Profile</span></a>
       <a href="#" id="notifLink" data-tip="Notifications"><span class="ico">🔔<span class="notif-badge" id="notifBadge" hidden>0</span></span><span class="label">Notifications</span></a>
       <a href="#" id="settingsLink" data-tip="Settings"><span class="ico">⚙️</span><span class="label">Settings</span></a>
+      <a href="#" id="ownerToolsLink" data-tip="Owner tools" style="display:none;"><span class="ico">👑</span><span class="label">Owner tools</span></a>
       <a href="#" id="loginNav" data-tip="Log in"><span class="ico">🔐</span><span class="label">Log in</span></a>
       <button id="logoutButton" data-tip="Log out" style="display:none;"><span class="ico">🚪</span><span class="label">Log out</span></button>
     </nav>
@@ -120,6 +121,37 @@
       <button class="btn btn-secondary" id="settingsAuth" type="button">Log out</button>
       <button class="btn btn-secondary" id="resetSettings" type="button">Reset settings</button>
     </div>
+  </div>
+</div>
+
+<!-- OWNER CONTROL CENTER -->
+<div class="modal-overlay" id="ownerToolsModal" style="display:none;">
+  <div class="modal-content owner-modal">
+    <button id="closeOwnerTools" class="modal-close" aria-label="Close">×</button>
+    <div class="owner-heading"><span class="owner-crown">👑</span><div><p class="owner-kicker">GIBNET CONTROL CENTER</p><h2>Owner tools</h2></div></div>
+    <p class="muted">These controls are only shown on the owner account. Your custom theme is saved on this device.</p>
+    <section class="owner-section">
+      <h3>Make a private theme</h3>
+      <label for="ownerThemeName">Theme name</label>
+      <input id="ownerThemeName" maxlength="24" value="Gibby custom" placeholder="My custom theme">
+      <div class="owner-color-grid">
+        <label>Background<input type="color" id="ownerBg" value="#101018"></label>
+        <label>Cards / surfaces<input type="color" id="ownerSurface" value="#1c1c2b"></label>
+        <label>Accent<input type="color" id="ownerAccent" value="#a855f7"></label>
+        <label>Main text<input type="color" id="ownerText" value="#f8f7ff"></label>
+      </div>
+      <div class="owner-theme-preview" id="ownerThemePreview"><strong>GibNet</strong><span>Your private owner theme preview</span><button type="button" class="btn" tabindex="-1">Preview button</button></div>
+      <div class="owner-actions">
+        <button class="btn" id="saveOwnerTheme" type="button">Save & apply theme</button>
+        <button class="btn btn-secondary" id="resetOwnerTheme" type="button">Reset custom theme</button>
+      </div>
+      <p id="ownerThemeMessage" class="muted" aria-live="polite"></p>
+    </section>
+    <section class="owner-section owner-note">
+      <h3>Owner account</h3>
+      <p>Signed-in account: <strong>@thegibbymonster1</strong></p>
+      <p class="muted">The owner tools interface is account-gated in this page. Real moderation powers (deleting anyone's posts, banning accounts, changing roles) must also be enforced with Supabase Row Level Security or server-side functions. A browser-only check is not security.</p>
+    </section>
   </div>
 </div>
 
@@ -255,6 +287,81 @@
     if (localStorage.getItem("gibnet-sidebar") === "1") setSidebarCollapsed(true);
   } catch (e) {}
 
+  // OWNER ACCESS. For production security, also lock admin actions in Supabase RLS.
+  const OWNER_USERNAME = "thegibbymonster1";
+  let ownerCustomTheme = null;
+  function isOwner() {
+    return !!currentUser && (currentProfile?.username || "").toLowerCase() === OWNER_USERNAME;
+  }
+  function ownerThemeStorageKey() {
+    return "gibnet-owner-theme-" + (currentUser?.id || "signed-out");
+  }
+  function setOwnerThemeVars(theme) {
+    const root = document.documentElement;
+    if (!theme || !isOwner()) {
+      ["--bg", "--surface", "--surface-2", "--glass", "--orange", "--orange-deep", "--orange-soft", "--text", "--muted"].forEach(k => root.style.removeProperty(k));
+      root.dataset.theme = settings.theme;
+      return;
+    }
+    root.dataset.theme = "owner-custom";
+    root.style.setProperty("--bg", theme.bg);
+    root.style.setProperty("--surface", theme.surface);
+    root.style.setProperty("--surface-2", theme.surface2 || theme.surface);
+    root.style.setProperty("--glass", theme.glass || theme.surface + "dd");
+    root.style.setProperty("--orange", theme.accent);
+    root.style.setProperty("--orange-deep", theme.accent);
+    root.style.setProperty("--orange-soft", theme.accent + "26");
+    root.style.setProperty("--text", theme.text);
+    root.style.setProperty("--muted", theme.text + "a6");
+  }
+  function loadOwnerTheme() {
+    ownerCustomTheme = null;
+    if (!isOwner()) {
+      setOwnerThemeVars(null);
+      return;
+    }
+    try { ownerCustomTheme = JSON.parse(localStorage.getItem(ownerThemeStorageKey()) || "null"); } catch (e) {}
+    if (ownerCustomTheme) setOwnerThemeVars(ownerCustomTheme);
+  }
+  function syncOwnerUI() {
+    const allowed = isOwner();
+    const link = $("ownerToolsLink");
+    if (link) link.style.display = allowed ? "flex" : "none";
+    if (!allowed && $("ownerToolsModal")) $("ownerToolsModal").style.display = "none";
+  }
+  function ownerColorValues() {
+    return {
+      name: $("ownerThemeName").value.trim() || "Gibby custom",
+      bg: $("ownerBg").value,
+      surface: $("ownerSurface").value,
+      surface2: $("ownerSurface").value,
+      accent: $("ownerAccent").value,
+      text: $("ownerText").value
+    };
+  }
+  function updateOwnerThemePreview() {
+    if (!$("ownerThemePreview")) return;
+    const t = ownerColorValues();
+    const preview = $("ownerThemePreview");
+    preview.style.background = t.bg;
+    preview.style.color = t.text;
+    preview.style.borderColor = t.accent;
+    preview.querySelector("button").style.background = t.accent;
+    preview.querySelector("button").style.color = t.bg;
+  }
+  function openOwnerTools() {
+    if (!isOwner()) return;
+    const t = ownerCustomTheme || { name:"Gibby custom", bg:"#101018", surface:"#1c1c2b", accent:"#a855f7", text:"#f8f7ff" };
+    $("ownerThemeName").value = t.name || "Gibby custom";
+    $("ownerBg").value = t.bg || "#101018";
+    $("ownerSurface").value = t.surface || "#1c1c2b";
+    $("ownerAccent").value = t.accent || "#a855f7";
+    $("ownerText").value = t.text || "#f8f7ff";
+    updateOwnerThemePreview();
+    $("ownerThemeMessage").textContent = "";
+    $("ownerToolsModal").style.display = "flex";
+  }
+
   // SETTINGS + THEMES (saved on this device)
   const THEMES = [
     { id:"sticker", name:"Sticker", c:["#efeaff","#ffd93d","#6c4bff","#ff4f8b"] },
@@ -294,6 +401,8 @@
   function applySettings() {
     const root = document.documentElement;
     root.dataset.theme = settings.theme;
+    if (isOwner() && ownerCustomTheme) setOwnerThemeVars(ownerCustomTheme);
+    else if (!isOwner()) setOwnerThemeVars(null);
     root.classList.toggle("reduce-motion", settings.reduceMotion);
     root.classList.toggle("compact", settings.compact);
     const meta = document.querySelector('meta[name="theme-color"]');
@@ -305,6 +414,32 @@
     try { localStorage.setItem("gibnet-settings", JSON.stringify(settings)); } catch (e) {}
     applySettings();
   }
+
+  $("ownerToolsLink").addEventListener("click", e => {
+    e.preventDefault();
+    openOwnerTools();
+  });
+  $("closeOwnerTools").addEventListener("click", () => { $("ownerToolsModal").style.display = "none"; });
+  $("ownerToolsModal").addEventListener("click", e => { if (e.target === $("ownerToolsModal")) $("ownerToolsModal").style.display = "none"; });
+  ["ownerThemeName", "ownerBg", "ownerSurface", "ownerAccent", "ownerText"].forEach(id => {
+    $(id).addEventListener("input", updateOwnerThemePreview);
+  });
+  $("saveOwnerTheme").addEventListener("click", () => {
+    if (!isOwner()) return;
+    ownerCustomTheme = ownerColorValues();
+    try { localStorage.setItem(ownerThemeStorageKey(), JSON.stringify(ownerCustomTheme)); }
+    catch (e) { $("ownerThemeMessage").textContent = "Could not save this theme in this browser."; return; }
+    setOwnerThemeVars(ownerCustomTheme);
+    $("ownerThemeMessage").textContent = "Your private theme is saved and applied on this device.";
+  });
+  $("resetOwnerTheme").addEventListener("click", () => {
+    if (!isOwner()) return;
+    localStorage.removeItem(ownerThemeStorageKey());
+    ownerCustomTheme = null;
+    setOwnerThemeVars(null);
+    openOwnerTools();
+    $("ownerThemeMessage").textContent = "Custom theme reset.";
+  });
 
   $("settingsLink").addEventListener("click", e => {
     e.preventDefault();
@@ -319,6 +454,11 @@
     const card = e.target.closest(".theme-card");
     if (!card || !$("themeGrid").contains(card)) return;
     settings.theme = card.dataset.themeId;
+    if (isOwner() && ownerCustomTheme) {
+      ownerCustomTheme = null;
+      try { localStorage.removeItem(ownerThemeStorageKey()); } catch (e) {}
+      setOwnerThemeVars(null);
+    }
     saveSettings();
   });
   $("setReduceMotion").addEventListener("change", e => { settings.reduceMotion = e.target.checked; saveSettings(); });
@@ -446,6 +586,8 @@
       $("welcomeLoginButton").style.display = "inline-block";
       $("welcomeCard").style.display = "";
     }
+    syncOwnerUI();
+    loadOwnerTheme();
     refreshNotifications();
   }
 
