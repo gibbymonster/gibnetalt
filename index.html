@@ -2235,5 +2235,66 @@ html.gibnet-god-mode .post-card:has([data-profile-id]) { box-shadow: 0 0 0 2px #
   startGibNet();
   applyOwnerFun();
 </script>
+<script>
+  // Keep all site interface copy lowercase while preserving the brand name.
+  (() => {
+    const brandPattern = /GibNet/gi;
+    const preserveBrand = value => String(value).replace(brandPattern, 'GibNet').toLowerCase()
+      .replace(/gibnet/g, 'GibNet');
+    const skipTextElement = el => !el || /^(SCRIPT|STYLE|TEXTAREA|INPUT|SELECT|OPTION)$/.test(el.tagName)
+      || !!el.closest('.logo-text, [contenteditable="true"]');
+
+    function normalizeTextNode(node) {
+      if (!node || !node.nodeValue || skipTextElement(node.parentElement)) return;
+      const next = preserveBrand(node.nodeValue);
+      if (node.nodeValue !== next) node.nodeValue = next;
+    }
+
+    function normalizeElement(root) {
+      if (!root) return;
+      if (root.nodeType === Node.TEXT_NODE) {
+        normalizeTextNode(root);
+        return;
+      }
+      if (root.nodeType !== Node.ELEMENT_NODE && root !== document) return;
+
+      const element = root === document ? document.documentElement : root;
+      const attrs = ['placeholder', 'title', 'aria-label', 'alt', 'data-tip'];
+      const elements = [element, ...(element.querySelectorAll ? element.querySelectorAll('*') : [])];
+      elements.forEach(el => {
+        if (el.matches && el.matches('.logo-text, script, style, [contenteditable="true"]')) return;
+        attrs.forEach(attr => {
+          if (el.hasAttribute && el.hasAttribute(attr)) {
+            const oldValue = el.getAttribute(attr);
+            const newValue = preserveBrand(oldValue);
+            if (oldValue !== newValue) el.setAttribute(attr, newValue);
+          }
+        });
+      });
+
+      if (element.matches && element.matches('.logo-text, script, style, textarea, input, select, option, [contenteditable="true"]')) return;
+      const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+      let node;
+      while ((node = walker.nextNode())) normalizeTextNode(node);
+    }
+
+    normalizeElement(document);
+    document.title = preserveBrand(document.title);
+    const observer = new MutationObserver(records => {
+      for (const record of records) {
+        if (record.type === 'characterData') normalizeTextNode(record.target);
+        else if (record.type === 'childList') record.addedNodes.forEach(normalizeElement);
+        else if (record.type === 'attributes') normalizeElement(record.target);
+      }
+    });
+    observer.observe(document.documentElement, {
+      subtree: true,
+      childList: true,
+      characterData: true,
+      attributes: true,
+      attributeFilter: ['placeholder', 'title', 'aria-label', 'alt', 'data-tip']
+    });
+  })();
+</script>
 </body>
 </html>
