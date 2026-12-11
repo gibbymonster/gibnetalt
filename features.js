@@ -253,3 +253,190 @@
       burst();
     });
   }
+  // Poll composer. createPost() remains the source of truth for publishing.
+  const composerBar = document.querySelector(".composer-bar");
+  if (composerBar && get("publishButton") && !get("pollToggle")) {
+    composerBar.insertAdjacentHTML("beforebegin",
+      `<div class="gib-poll" id="pollFields" hidden>
+        <input maxlength="60" placeholder="option 1" aria-label="poll option 1">
+        <input maxlength="60" placeholder="option 2" aria-label="poll option 2">
+        <input maxlength="60" placeholder="option 3 (optional)" aria-label="poll option 3">
+        <input maxlength="60" placeholder="option 4 (optional)" aria-label="poll option 4">
+      </div>`);
+    get("characterCount")?.insertAdjacentHTML("beforebegin",
+      '<button type="button" class="small-button" id="pollToggle">📊 poll</button>');
+    get("pollToggle").addEventListener("click", () => {
+      const fields = get("pollFields");
+      fields.hidden = !fields.hidden;
+      fields.style.display = fields.hidden ? "none" : "grid";
+    });
+  }
+
+  async function latestOwnPostId() {
+    if (!currentUser) return null;
+    const { data, error } = await db.from("posts").select("id")
+      .eq("user_id", currentUser.id).order("created_at", { ascending: false }).limit(1);
+    if (error) throw error;
+    return data?.[0]?.id || null;
+  }
+
+  const publishButton = get("publishButton");
+  if (publishButton && !publishButton.dataset.gibnetPollBound) {
+    const replacement = publishButton.cloneNode(true);
+    replacement.dataset.gibnetPollBound = "1";
+    publishButton.replaceWith(replacement);
+    replacement.addEventListener("click", async () => {
+      const fields = get("pollFields");
+      if (!fields || fields.hidden) return createPost();
+      if (!currentUser) return createPost();
+      const options = [...fields.querySelectorAll("input")].map(input => input.value.trim()).filter(Boolean);
+      const question = get("postInput").value.trim();
+      if (!question || options.length < 2) {
+        showMessage("postMessage", "a poll needs a question and at least two options.", true);
+        return;
+      }
+      replacement.disabled = true;
+      try {
+        const before = await latestOwnPostId();
+        await createPost();
+        const after = await latestOwnPostId();
+        if (!after || after === before) return;
+        const { error } = await db.from("polls").insert({ post_id: after, options });
+        if (error) throw error;
+        fields.querySelectorAll("input").forEach(input => input.value = "");
+        fields.hidden = true;
+        fields.style.display = "none";
+        decorate();
+      } catch (error) {
+        showMessage("postMessage", "your post was made, but the poll could not be saved: " + error.message, true);
+      } finally {
+        replacement.disabled = false;
+      }
+    });
+  }
+
+  async function decorate() {
+    if (decorateBusy) {
+      decorateAgain = true;
+      return;
+    }
+    decorateBusy = true;
+    try {
+      applySharedEffects();
+      const cards = [...document.querySelectorAll("#posts .post-card[data-post-id]")];
+      if (!cards.length) return;
+      const ids = cards.map(card => card.dataset.postId);
+      const [reactionResult, pollResult, voteResult] = await Promise.all([
+        db.from("reactions").select("post_id,user_id,emoji").in("post_id", ids).limit(5000),
+        db.from("polls").select("post_id,options").in("post_id", ids),
+        db.from("poll_votes").select("post_id,user_id,choice").in("post_id", ids).limit(5000)
+      ]);
+      const error = reactionResult.error || pollResult.error || voteResult.error;
+      if (error) {
+        console.warn("GibNet extras are not ready yet:", error.message);
+        return;
+      }
+      cards.forEach(card => drawCardExtras(card, reactionResult.data || [], pollResult.data || [], voteResult.data || []));
+    } finally {
+      decorateBusy = false;
+      if (decorateAgain) {
+        decorateAgain = false;
+        decorate();
+      }
+    }
+  }
+
+  function drawCardExtras(card, reactions, polls, votes) {
+    const postId = card.dataset.postId;
+    const actions = card.querySelector(".post-actions");
+    if (!actions) return;
+    card.querySelectorAll(".gib-row, .gib-poll-results").forEach(element => element.remove());
+
+    const poll = polls.find(item => String(item.post_id) === String(postId));
+    if (poll && Array.isArray(poll.options)) {
+      const pollVotes = votes.filter(vote => String(vote.post_id) === String(postId));
+      const wrap = document.createElement("div");
+      wrap.className = "gib-poll gib-poll-results";
+      poll.options.forEach((option, index) => {
+        const count = pollVotes.filter(vote => Number(vote.choice) === index).length;
+        const selected = pollVotes.some(vote => vote.user_id === currentUser?.id && Number(vote.choice) === index);
+        const button = document.createElement("button");
+        button.type = "button";
+        button.dataset.vote = String(index);
+        button.classList.toggle("on", selected);
+        button.textContent = `${option} (${count}${pollVotes.length ? ", " + Math.round(count / pollVotes.length * 100) + "%" : ""})`;
+        wrap.appendChild(button);
+      });
+      actions.before(wrap);
+    }
+
+    const row = document.createElement("div");
+    row.className = "gib-row";
+    EMOJIS.forEach(emoji => {
+      const list = reactions.filter(item => String(item.post_id) === String(postId) && item.emoji === emoji);
+      const selected = list.some(item => item.user_id === currentUser?.id);
+      const button = document.createElement("button");
+      button.type = "button";
+      button.dataset.emoji = emoji;
+      button.setAttribute("aria-pressed", String(selected));
+      button.classList.toggle("on", selected);
+      button.textContent = emoji + (list.length ? " " + list.length : "");
+      row.appendChild(button);
+    });
+    actions.after(row);
+  }
+
+  const postsContainer = get("posts");
+  if (postsContainer) {
+    postsContainer.addEventListener("click", async event => {
+      const button = event.target.closest("[data-emoji], [data-vote]");
+      if (!button || !postsContainer.contains(button)) return;
+      if (!currentUser) {
+        openAuthModal();
+        showMessage("authMessage", "log in first.");
+        return;
+      }
+      const card = button.closest(".post-card[data-post-id]");
+      if (!card) return;
+      const postId = card.dataset.postId;
+      const userId = currentUser.id;
+      button.disabled = true;
+      try {
+        let result;
+        if (button.dataset.vote !== undefined) {
+          result = await db.from("poll_votes").upsert(
+            { post_id: postId, user_id: userId, choice: Number(button.dataset.vote) },
+            { onConflict: "post_id,user_id" }
+          );
+        } else {
+          const row = { post_id: postId, user_id: userId, emoji: button.dataset.emoji };
+          result = button.classList.contains("on")
+            ? await db.from("reactions").delete().match(row)
+            : await db.from("reactions").upsert(row, { onConflict: "post_id,user_id,emoji" });
+        }
+        if (result.error) throw result.error;
+        await decorate();
+      } catch (error) {
+        alert("could not save that interaction: " + error.message);
+      } finally {
+        button.disabled = false;
+      }
+    });
+    new MutationObserver(() => {
+      clearTimeout(decorateTimer);
+      decorateTimer = setTimeout(decorate, 180);
+    }).observe(postsContainer, { childList: true });
+  }
+
+  // Owner status and shared effects are refreshed gently, not every few seconds.
+  loadShared().catch(error => {
+    console.warn("Shared GibNet owner features are unavailable:", error.message);
+  });
+  decorate();
+  setInterval(() => {
+    if (!document.hidden) loadShared().catch(error => console.warn("GibNet sync:", error.message));
+  }, 45000);
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden) loadShared().catch(error => console.warn("GibNet sync:", error.message));
+  });
+})();
