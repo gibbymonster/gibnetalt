@@ -20,8 +20,28 @@
 
   // ---------- Shared owner powers ----------
   let shared = { badges: {} };
-  const localChaos = () => { try { return JSON.parse(localStorage.getItem("gibnet-chaos")); } catch (e) { return null; } };
-  readOwnerFun = () => ({ ...shared, badges: { ...shared.badges }, chaos: localChaos() });
+  let hadChaos = false;
+  function burst() {
+    if (settings.reduceMotion || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    for (let i = 0; i < 48; i++) {
+      const bit = document.createElement("span");
+      bit.className = "gibnet-confetti";
+      bit.textContent = ["🎉", "✨", "🌟", "💜", "🎊", "⭐"][i % 6];
+      bit.style.left = Math.random() * 100 + "vw";
+      bit.style.animationDelay = Math.random() * 0.8 + "s";
+      bit.style.fontSize = 16 + Math.random() * 18 + "px";
+      document.body.appendChild(bit);
+      setTimeout(() => bit.remove(), 3200);
+    }
+  }
+  $("ownerConfetti").addEventListener("click", async () => {
+    if (!isOwner()) return;
+    const at = new Date().toISOString();
+    localStorage.setItem("gibnet-confetti-seen", String(Date.parse(at)));
+    const { error } = await db.from("site_settings").update({ confetti_at: at }).eq("id", 1);
+    if (error) alert("Confetti not sent to everyone: " + error.message);
+  });
+  readOwnerFun = () => ({ ...shared, badges: { ...shared.badges }, chaos: shared.chaos });
 
   async function loadShared() {
     const [s, b] = await Promise.all([
@@ -31,16 +51,21 @@
     if (s.error || b.error) return console.error(s.error || b.error);
     const d = s.data || {};
     shared = {
-      owner_id: d.owner_id, godMode: d.god_mode, announcement: d.announcement, spotlight: d.spotlight,
+      owner_id: d.owner_id, chaos: d.chaos, godMode: d.god_mode, announcement: d.announcement, spotlight: d.spotlight,
       event: d.event_title ? { title: d.event_title, description: d.event_description } : undefined,
       badges: Object.fromEntries(b.data.map(r => [r.profiles.username.toLowerCase(), r.badge]))
     };
     applyOwnerFun();
+    const at = Date.parse(d.confetti_at) || 0;
+    if (at && String(at) !== localStorage.getItem("gibnet-confetti-seen")) {
+      localStorage.setItem("gibnet-confetti-seen", String(at));
+      if (Date.now() - at < 120000) burst();
+    }
   }
 
   async function saveShared(next, old) {
     const { error } = await db.from("site_settings").update({
-      god_mode: !!next.godMode, announcement: next.announcement || null, spotlight: next.spotlight || null,
+      chaos: next.chaos || null, god_mode: !!next.godMode, announcement: next.announcement || null, spotlight: next.spotlight || null,
       event_title: next.event?.title || null, event_description: next.event?.description || null
     }).eq("id", 1).select().single();
     if (error) throw error;
@@ -61,8 +86,6 @@
     if (!isOwner()) return null;
     const old = readOwnerFun(), next = readOwnerFun();
     mutator(next);
-    if (next.chaos) localStorage.setItem("gibnet-chaos", JSON.stringify(next.chaos));
-    else localStorage.removeItem("gibnet-chaos");
     shared = next;
     applyOwnerFun();
     saveShared(next, old).catch(e => { alert("Not saved for everyone: " + e.message); loadShared(); });
@@ -72,6 +95,11 @@
   const baseApply = applyOwnerFun;
   applyOwnerFun = () => {
     baseApply();
+    if (hadChaos && !shared.chaos) {
+      ["--bg", "--surface", "--orange", "--text"].forEach(k => document.documentElement.style.removeProperty(k));
+      if (isOwner() && ownerCustomTheme) setOwnerThemeVars(ownerCustomTheme);
+    }
+    hadChaos = !!shared.chaos;
     document.documentElement.classList.remove("gibnet-god-mode");
     document.querySelectorAll("#posts .post-card[data-post-id]").forEach(card => {
       const author = card.querySelector("[data-profile-id]");
@@ -203,5 +231,6 @@
 
   loadShared().then(decorate);
   refreshNotifications(true);
-  setInterval(() => { if (!document.hidden) loadShared(); }, 60000);
+  setInterval(() => { if (!document.hidden) loadShared(); }, 10000);
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) loadShared(); });
 })();
