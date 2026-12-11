@@ -1758,3 +1758,13 @@ video {
 .gib-poll[hidden] {
   display: none !important;
 }
+/* remove the profile banner for every member */
+#viewProfileContent .profile-cover {
+  background: transparent !important;
+  background-image: none !important;
+  border: none !important;
+  border-bottom: none !important;
+  box-shadow: none !important;
+  padding: 0 !important;
+  border-radius: 0 !important;
+}
