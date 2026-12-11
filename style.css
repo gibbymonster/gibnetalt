@@ -1754,3 +1754,7 @@ video {
     scroll-behavior: auto !important;
   }
 }
+/* keep poll options closed until the poll button is clicked */
+.gib-poll[hidden] {
+  display: none !important;
+}
