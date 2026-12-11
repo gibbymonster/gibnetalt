@@ -14,13 +14,40 @@
     .gib-poll button, .gib-row button { border:2px solid var(--outline); border-radius:10px; padding:6px 12px; color:var(--text); background:var(--surface-2); }
     .gib-poll button { text-align:left; }
     .gib-poll button.on, .gib-row button.on { background:var(--violet); color:var(--on-violet); }
+    .gib-chaos .post-card { animation: gibWobble 1.6s ease-in-out infinite alternate !important; }
+    .gib-chaos .post-card:nth-child(even) { animation-direction: alternate-reverse !important; }
+    .gib-chaos .logo-mark { animation: gibSpin 1.2s linear infinite; }
+    .gib-chaos .nav .ico, .gib-chaos .avatar { display:inline-grid; animation: gibBounce .7s ease-in-out infinite alternate; }
+    .gib-chaos #pageHeading { animation: gibWobble .5s ease-in-out infinite alternate; }
+    @keyframes gibWobble { from { transform: rotate(-2.5deg); } to { transform: rotate(2.5deg); } }
+    @keyframes gibSpin { to { transform: rotate(360deg); } }
+    @keyframes gibBounce { to { transform: translateY(-7px) rotate(10deg); } }
   </style>`);
+
+  // chaos: flying emojis
+  setInterval(() => {
+    if (!shared.chaos || document.hidden || settings.reduceMotion || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const bit = document.createElement("span");
+    const icons = ["🤡", "🐸", "💀", "🍕", "🦆", "🔥", "👽", "🧀"];
+    bit.className = "gibnet-confetti";
+    bit.textContent = icons[Math.floor(Math.random() * icons.length)];
+    bit.style.left = Math.random() * 90 + "vw";
+    bit.style.fontSize = 28 + Math.random() * 40 + "px";
+    document.body.appendChild(bit);
+    setTimeout(() => bit.remove(), 2600);
+  }, 350);
+
+  const chaosButton = $("ownerChaosOn").cloneNode(true); // drops the old color handler
+  $("ownerChaosOn").replaceWith(chaosButton);
+  chaosButton.addEventListener("click", () => {
+    if (!ownerFunUpdate(data => { data.chaos = true; })) return;
+    $("ownerChaosStatus").textContent = "Chaos Mode unleashed!";
+  });
 
   const login = () => { openAuthModal(); showMessage("authMessage", "Log in first."); };
 
   // ---------- Shared owner powers ----------
   let shared = { badges: {} };
-  let hadChaos = false;
   function burst() {
     if (settings.reduceMotion || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
     for (let i = 0; i < 48; i++) {
@@ -94,12 +121,11 @@
 
   const baseApply = applyOwnerFun;
   applyOwnerFun = () => {
+    const chaos = shared.chaos;
+    shared.chaos = undefined;
     baseApply();
-    if (hadChaos && !shared.chaos) {
-      ["--bg", "--surface", "--orange", "--text"].forEach(k => document.documentElement.style.removeProperty(k));
-      if (isOwner() && ownerCustomTheme) setOwnerThemeVars(ownerCustomTheme);
-    }
-    hadChaos = !!shared.chaos;
+    shared.chaos = chaos;
+    document.documentElement.classList.toggle("gib-chaos", !!shared.chaos);
     document.documentElement.classList.remove("gibnet-god-mode");
     document.querySelectorAll("#posts .post-card[data-post-id]").forEach(card => {
       const author = card.querySelector("[data-profile-id]");
