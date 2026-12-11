@@ -738,7 +738,7 @@ html.gibnet-god-mode .post-card:has([data-profile-id]) { box-shadow: 0 0 0 2px #
   // Verified badges (merged: your two old definitions overwrote each other)
   function verifiedBadgeHTML(profile) {
     const username = (profile?.username || "").toLowerCase();
-    if (username === "thegibbymonster1") {
+    if (username === "") {
       return '<img class="verified-badge" src="owner.png" alt="Verified owner" title="Verified owner">';
     }
     if (username === "vikingleif0519") {
