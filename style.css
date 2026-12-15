@@ -1773,6 +1773,7 @@ video {
 /* =================================
    GIBNET THEMED LOGIN LOADING SCREEN
 ================================= */
+
 .gibnet-loading-screen {
   position: fixed;
   inset: 0;
@@ -1780,17 +1781,39 @@ video {
   display: grid;
   place-items: center;
   overflow: hidden;
+  isolation: isolate;
+  background: var(--loader-base, var(--bg));
+  opacity: 1;
+  visibility: visible;
+  transition: opacity .45s ease, visibility .45s ease;
+}
+
+.gibnet-loading-screen[hidden] {
+  display: none !important;
+}
+
+.gibnet-loading-screen.is-leaving {
+  opacity: 0;
+  visibility: hidden;
+}
+
+/* BOUNCING DIAGONAL STRIPES */
+.gibnet-loading-screen::before {
+  content: "";
+  position: absolute;
+  inset: -35%;
+  z-index: 0;
   background: repeating-linear-gradient(
     125deg,
     var(--loader-base, var(--bg)) 0 19%,
     var(--loader-accent, var(--orange)) 19% 39%
   );
-  opacity: 1;
-  visibility: visible;
-  transition: opacity .45s ease, visibility .45s ease;
+  transform-origin: center;
+  animation: gibnet-stripes-bounce .82s cubic-bezier(.34,1.7,.55,1) infinite;
+  will-change: transform;
 }
-.gibnet-loading-screen[hidden] { display: none !important; }
-.gibnet-loading-screen.is-leaving { opacity: 0; visibility: hidden; }
+
+/* LOGO CONTENT */
 .gibnet-loading-content {
   position: relative;
   z-index: 1;
@@ -1804,6 +1827,7 @@ video {
   animation: gibnet-logo-bounce .82s cubic-bezier(.34,1.7,.55,1) infinite;
   will-change: transform;
 }
+
 .gibnet-loading-logo {
   font-family: var(--font-display, "Bricolage Grotesque", sans-serif);
   font-size: clamp(4.5rem, 17vw, 13rem);
@@ -1811,6 +1835,7 @@ video {
   letter-spacing: -.075em;
   line-height: .88;
 }
+
 .gibnet-loading-credit {
   margin-top: 15px;
   font-family: var(--font-display, "Bricolage Grotesque", sans-serif);
@@ -1818,14 +1843,62 @@ video {
   font-weight: 700;
   letter-spacing: -.025em;
 }
+
+/* LOGO BOUNCE */
 @keyframes gibnet-logo-bounce {
-  0%, 100% { transform: translateY(0) scale(1,1); }
-  38% { transform: translateY(-34px) scale(1.035,.965); }
-  52% { transform: translateY(0) scale(1.13,.82); }
-  66% { transform: translateY(-13px) scale(.96,1.06); }
-  82% { transform: translateY(0) scale(1,1); }
+  0%, 100% {
+    transform: translateY(0) scale(1,1);
+  }
+
+  38% {
+    transform: translateY(-34px) scale(1.035,.965);
+  }
+
+  52% {
+    transform: translateY(0) scale(1.13,.82);
+  }
+
+  66% {
+    transform: translateY(-13px) scale(.96,1.06);
+  }
+
+  82% {
+    transform: translateY(0) scale(1,1);
+  }
 }
-html.reduce-motion .gibnet-loading-content { animation: none !important; }
+
+/* STRIPE BOUNCE */
+@keyframes gibnet-stripes-bounce {
+  0%, 100% {
+    transform: translateY(0) scale(1,1);
+  }
+
+  38% {
+    transform: translateY(-28px) scale(1.025,.975);
+  }
+
+  52% {
+    transform: translateY(0) scale(1.04,.94);
+  }
+
+  66% {
+    transform: translateY(-10px) scale(.99,1.02);
+  }
+
+  82% {
+    transform: translateY(0) scale(1,1);
+  }
+}
+
+/* REDUCED MOTION SUPPORT */
+html.reduce-motion .gibnet-loading-content,
+html.reduce-motion .gibnet-loading-screen::before {
+  animation: none !important;
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .gibnet-loading-content { animation: none !important; }
+  .gibnet-loading-content,
+  .gibnet-loading-screen::before {
+    animation: none !important;
+  }
 }
